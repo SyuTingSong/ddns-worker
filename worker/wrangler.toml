@@ -1,0 +1,25 @@
+name = "ddns-worker"
+main = "src/index.ts"
+compatibility_date = "2024-07-20"
+
+# All runtime configuration is injected by GitHub Actions — no local wrangler commands needed:
+#
+#   GitHub Actions secret          Worker runtime secret
+#   ---------------------          ---------------------
+#   CF_DNS_API_TOKEN        ->     CF_DNS_API_TOKEN   (DNS token, Zone:Read + DNS:Edit)
+#   ALLOWED_NAMES           ->     ALLOWED_NAMES      (comma-separated whitelist)
+#   DDNS_TOKEN              ->     DDNS_TOKEN         (long random client token)
+#
+# The Worker looks up the Cloudflare zone ID from the requested domain name,
+# so CF_ZONE_ID is not required.
+#
+# Optional: serve the Worker on your own domain instead of <name>.<subdomain>.workers.dev
+# (Cloudflare creates the DNS record for it automatically on deploy)
+#
+# [[routes]]
+# pattern = "ddns.example.com"
+# custom_domain = true
+#
+# Optional: pin the account (only needed when your deploy token can access multiple accounts)
+#
+# account_id = "YOUR_ACCOUNT_ID_HERE"

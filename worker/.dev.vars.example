@@ -1,0 +1,3 @@
+CF_DNS_API_TOKEN = "your_cloudflare_dns_api_token_here"
+ALLOWED_NAMES = "nas.example.com,home.example.com"
+DDNS_TOKEN = "your_long_random_ddns_token_here"

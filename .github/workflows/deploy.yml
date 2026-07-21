@@ -1,0 +1,42 @@
+name: Deploy Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - run: npm ci
+
+      - name: Configure Worker secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_DNS_API_TOKEN: ${{ secrets.CF_DNS_API_TOKEN }}
+          ALLOWED_NAMES: ${{ secrets.ALLOWED_NAMES }}
+          DDNS_TOKEN: ${{ secrets.DDNS_TOKEN }}
+        run: |
+          echo "$CF_DNS_API_TOKEN" | npx wrangler secret put CF_DNS_API_TOKEN
+          echo "$ALLOWED_NAMES" | npx wrangler secret put ALLOWED_NAMES
+          echo "$DDNS_TOKEN" | npx wrangler secret put DDNS_TOKEN
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler deploy
