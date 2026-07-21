@@ -22,8 +22,11 @@ namespace_id = "1001"
 # The Worker looks up the Cloudflare zone ID from the requested domain name,
 # so CF_ZONE_ID is not required.
 #
-# Optional: serve the Worker on your own domain instead of <name>.<subdomain>.workers.dev
-# (Cloudflare creates the DNS record for it automatically on deploy)
+# Optional: serve the Worker on your own domain instead of (or in addition to)
+# <name>.<subdomain>.workers.dev. Set the GitHub Actions secret
+# CF_WORKER_CUSTOM_DOMAIN (e.g. "ddns.example.com") — the deploy workflow
+# appends the [[routes]] block below automatically and Cloudflare creates the
+# DNS record on deploy. The zone must be on the same Cloudflare account.
 #
 # [[routes]]
 # pattern = "ddns.example.com"

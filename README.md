@@ -71,6 +71,7 @@ In your fork, go to **Settings → Secrets and variables → Actions** and add:
 | `CF_DNS_API_TOKEN` | the DNS token from step 1 |
 | `ALLOWED_NAMES` | comma-separated whitelist, e.g. `nas.example.com,home.example.com` |
 | `DDNS_TOKEN` | long random token used by the DDNS client as Bearer auth — generate one with `openssl rand -base64 32` |
+| `CF_WORKER_CUSTOM_DOMAIN` | *(optional)* custom hostname, e.g. `ddns.example.com` — see step 4 |
 
 ### 3. Deploy
 
@@ -90,13 +91,15 @@ Find the exact URL in one of these places:
 
 ### 4. Custom domain (optional)
 
-To use your own hostname instead of `workers.dev`, uncomment the `[[routes]]` block in `wrangler.toml`, set your hostname, and push to `main` — Cloudflare creates the DNS record automatically:
+To use your own hostname instead of `workers.dev` (recommended if `workers.dev` is hard to reach from your network), add a GitHub Actions secret `CF_WORKER_CUSTOM_DOMAIN` with your hostname (e.g. `ddns.example.com`) and re-run the deploy workflow — it appends this to `wrangler.toml` automatically and Cloudflare creates the DNS record on deploy:
 
 ```toml
 [[routes]]
 pattern = "ddns.example.com"
 custom_domain = true
 ```
+
+The domain's zone must be hosted on the same Cloudflare account. The `workers.dev` URL stays active alongside the custom domain.
 
 ### 5. Rate limiting
 
