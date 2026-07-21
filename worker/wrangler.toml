@@ -2,6 +2,15 @@ name = "ddns-worker"
 main = "src/index.ts"
 compatibility_date = "2024-07-20"
 
+# Rate limit: 10 requests per minute per client IP (enforced per Cloudflare location).
+# Requests over the limit get a 429 before any auth or DNS work happens.
+[[ratelimits]]
+name = "DDNS_RATE_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
 # All runtime configuration is injected by GitHub Actions — no local wrangler commands needed:
 #
 #   GitHub Actions secret          Worker runtime secret
