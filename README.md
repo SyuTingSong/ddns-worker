@@ -98,9 +98,9 @@ pattern = "ddns.example.com"
 custom_domain = true
 ```
 
-### 5. Rate limiting (recommended)
+### 5. Rate limiting
 
-The endpoint is public and protected only by the `DDNS_TOKEN`. Add a Cloudflare Rate Limiting rule for your Worker hostname (Security → WAF → Rate limiting rules), e.g. 10 requests per minute per IP, to slow down token brute-force attempts.
+The Worker enforces a built-in limit of **10 requests per minute per client IP** (via the Workers `[[ratelimits]]` binding in `wrangler.toml`). Requests over the limit get a `429` before any token or DNS work happens, which slows down token brute-force attempts. The limit is applied per Cloudflare location, so a globally distributed attacker could exceed it in aggregate — if you use a custom domain, you can additionally add a stricter Cloudflare Rate Limiting rule (Security → WAF → Rate limiting rules).
 
 ## Client usage
 
@@ -151,7 +151,7 @@ Cron example:
 { "status": "unchanged", "name": "nas.example.com", "type": "A", "ip": "203.0.113.10" }
 ```
 
-Error responses: `401` bad token, `403` name not whitelisted, `400` bad request, `405` non-GET/POST, `502` upstream Cloudflare API failure (details are logged server-side).
+Error responses: `401` bad token, `403` name not whitelisted, `400` bad request, `405` non-GET/POST, `429` rate limit exceeded, `502` upstream Cloudflare API failure (details are logged server-side).
 
 ## Security notes
 

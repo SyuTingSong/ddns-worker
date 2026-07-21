@@ -2,6 +2,7 @@ export interface Env {
   CF_DNS_API_TOKEN: string;
   DDNS_TOKEN: string;
   ALLOWED_NAMES: string;
+  DDNS_RATE_LIMITER: RateLimit;
 }
 
 interface Zone {
@@ -230,6 +231,15 @@ export default {
     try {
       if (request.method !== 'GET' && request.method !== 'POST') {
         return jsonResponse(405, { error: 'method not allowed' });
+      }
+
+      // Rate limit before auth so bad-token probes also count against the quota
+      const rateLimitKey = getClientIP(request) ?? 'unknown';
+      const { success: withinRateLimit } = await env.DDNS_RATE_LIMITER.limit({
+        key: rateLimitKey,
+      });
+      if (!withinRateLimit) {
+        return jsonResponse(429, { error: 'rate limit exceeded' });
       }
 
       const credentials = await extractCredentials(request);
