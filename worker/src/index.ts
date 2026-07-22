@@ -31,6 +31,8 @@ interface CfApiResponse<T> {
 const JSON_TYPE = 'application/json';
 const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
 
+export class BadRequestError extends Error {}
+
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -42,11 +44,11 @@ function getClientIP(request: Request): string | null {
   return request.headers.get('CF-Connecting-IP');
 }
 
-function getRecordType(ip: string): 'A' | 'AAAA' {
+export function getRecordType(ip: string): 'A' | 'AAAA' {
   return ip.includes(':') ? 'AAAA' : 'A';
 }
 
-function parseAllowedNames(raw: string): string[] {
+export function parseAllowedNames(raw: string): string[] {
   return raw
     .split(',')
     .map((n) => n.trim())
@@ -58,7 +60,7 @@ interface Credentials {
   token: string;
 }
 
-async function extractCredentials(request: Request): Promise<Credentials | null> {
+export async function extractCredentials(request: Request): Promise<Credentials | null> {
   const auth = request.headers.get('Authorization') || '';
 
   // POST + Bearer: token in header, name in JSON body
@@ -69,7 +71,7 @@ async function extractCredentials(request: Request): Promise<Credentials | null>
     try {
       body = await request.json();
     } catch {
-      return null;
+      throw new BadRequestError('request body is not valid JSON');
     }
 
     const name =
@@ -78,7 +80,8 @@ async function extractCredentials(request: Request): Promise<Credentials | null>
         : '';
     const token = auth.slice('Bearer '.length).trim();
 
-    return name && token ? { name, token } : null;
+    if (!name) throw new BadRequestError('request body must contain a "name" field');
+    return token ? { name, token } : null;
   }
 
   // GET + Basic Auth: name:token in Authorization header
@@ -115,7 +118,7 @@ function cfHeaders(env: Env): Record<string, string> {
 let zoneCache: Map<string, { id: string; expiresAt: number }> | null = null;
 const ZONE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-async function findZoneId(env: Env, name: string): Promise<string | null> {
+export async function findZoneId(env: Env, name: string): Promise<string | null> {
   zoneCache ??= new Map();
 
   const now = Date.now();
@@ -125,20 +128,36 @@ async function findZoneId(env: Env, name: string): Promise<string | null> {
     }
   }
 
+  // Longest suffix match, same rule as the fresh-fetch path below
+  let cachedMatch: string | null = null;
   for (const [zoneName, entry] of zoneCache.entries()) {
     if (name === zoneName || name.endsWith(`.${zoneName}`)) {
-      return entry.id;
+      if (!cachedMatch || zoneName.length > cachedMatch.length) {
+        cachedMatch = zoneName;
+      }
     }
   }
+  if (cachedMatch) {
+    return zoneCache.get(cachedMatch)!.id;
+  }
 
-  const url = new URL(`${CF_API_BASE}/zones`);
-  url.searchParams.set('per_page', '50');
+  const zones: Zone[] = [];
+  let page = 1;
+  for (;;) {
+    const url = new URL(`${CF_API_BASE}/zones`);
+    url.searchParams.set('per_page', '50');
+    url.searchParams.set('page', String(page));
 
-  const response = await fetch(url.toString(), { headers: cfHeaders(env) });
-  const zones = await parseCfResponse<Zone[]>(response, 'zone list');
+    const response = await fetch(url.toString(), { headers: cfHeaders(env) });
+    const batch = await parseCfResponse<Zone[]>(response, 'zone list');
 
-  if (!Array.isArray(zones)) {
-    throw new Error('zone list failed: unexpected result shape');
+    if (!Array.isArray(batch)) {
+      throw new Error('zone list failed: unexpected result shape');
+    }
+
+    zones.push(...batch);
+    if (batch.length < 50) break;
+    page++;
   }
 
   for (const zone of zones) {
@@ -294,6 +313,9 @@ export default {
         records_updated: staleRecords.length,
       });
     } catch (error) {
+      if (error instanceof BadRequestError) {
+        return jsonResponse(400, { error: error.message });
+      }
       console.error(
         JSON.stringify({
           operation: 'ddns handler',

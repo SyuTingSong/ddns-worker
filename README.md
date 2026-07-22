@@ -41,7 +41,7 @@ sequenceDiagram
 3. Worker validates the name against the `ALLOWED_NAMES` whitelist.
 4. Worker reads the client IP from the `CF-Connecting-IP` header (set by the Cloudflare edge, so it cannot be spoofed by the client) and picks record type: `AAAA` if the IP contains `:`, otherwise `A`.
 5. Worker lists existing DNS records for that name and type:
-   - none exist -> creates the record
+   - none exist -> creates the record (with `ttl: 120` and `proxied: false`; both can be adjusted afterwards in the Cloudflare dashboard and will be preserved by later updates)
    - all match the current IP -> returns `unchanged`
    - some differ -> PATCHes only the `content` field of each stale record (existing TTL, proxied flag, comments and tags are preserved)
 
@@ -105,6 +105,8 @@ The domain's zone must be hosted on the same Cloudflare account. The `workers.de
 
 The Worker enforces a built-in limit of **10 requests per minute per client IP** (via the Workers `[[ratelimits]]` binding in `wrangler.toml`). Requests over the limit get a `429` before any token or DNS work happens, which slows down token brute-force attempts. The limit is applied per Cloudflare location, so a globally distributed attacker could exceed it in aggregate — if you use a custom domain, you can additionally add a stricter Cloudflare Rate Limiting rule (Security → WAF → Rate limiting rules).
 
+> The binding's `namespace_id` (`"1001"` in `wrangler.toml`) must be unique within your Cloudflare account. If another Worker on the same account uses the same ID, both share one quota — change it to any other integer in that case.
+
 ## Client usage
 
 No dedicated client software is needed — a single `curl` call works. Use your deployed Worker URL. By default it looks like:
@@ -154,7 +156,7 @@ Cron example:
 { "status": "unchanged", "name": "nas.example.com", "type": "A", "ip": "203.0.113.10" }
 ```
 
-Error responses: `401` bad token, `403` name not whitelisted, `400` bad request, `405` non-GET/POST, `429` rate limit exceeded, `502` upstream Cloudflare API failure (details are logged server-side).
+Error responses: `400` bad request (e.g. malformed JSON body or missing `name` field), `401` bad token, `403` name not whitelisted, `405` non-GET/POST, `429` rate limit exceeded, `502` upstream Cloudflare API failure (details are logged server-side).
 
 ## Security notes
 
