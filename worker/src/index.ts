@@ -74,13 +74,18 @@ export async function extractCredentials(request: Request): Promise<Credentials 
       throw new BadRequestError('request body is not valid JSON');
     }
 
-    const name =
+    const rawName =
       typeof body === 'object' && body !== null && 'name' in body
-        ? String((body as { name: unknown }).name).trim()
-        : '';
+        ? (body as { name: unknown }).name
+        : undefined;
+
+    if (typeof rawName !== 'string' || !rawName.trim()) {
+      throw new BadRequestError('request body must contain a string "name" field');
+    }
+
+    const name = rawName.trim();
     const token = auth.slice('Bearer '.length).trim();
 
-    if (!name) throw new BadRequestError('request body must contain a "name" field');
     return token ? { name, token } : null;
   }
 
@@ -118,6 +123,25 @@ function cfHeaders(env: Env): Record<string, string> {
 let zoneCache: Map<string, { id: string; expiresAt: number }> | null = null;
 const ZONE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
+function findLongestZoneMatch(
+  name: string,
+  cache: Map<string, { id: string }>
+): { id: string } | null {
+  let matched: { id: string } | null = null;
+  let matchedName: string | null = null;
+
+  for (const [zoneName, entry] of cache.entries()) {
+    if (name === zoneName || name.endsWith(`.${zoneName}`)) {
+      if (!matchedName || zoneName.length > matchedName.length) {
+        matched = entry;
+        matchedName = zoneName;
+      }
+    }
+  }
+
+  return matched;
+}
+
 export async function findZoneId(env: Env, name: string): Promise<string | null> {
   zoneCache ??= new Map();
 
@@ -128,17 +152,9 @@ export async function findZoneId(env: Env, name: string): Promise<string | null>
     }
   }
 
-  // Longest suffix match, same rule as the fresh-fetch path below
-  let cachedMatch: string | null = null;
-  for (const [zoneName, entry] of zoneCache.entries()) {
-    if (name === zoneName || name.endsWith(`.${zoneName}`)) {
-      if (!cachedMatch || zoneName.length > cachedMatch.length) {
-        cachedMatch = zoneName;
-      }
-    }
-  }
+  const cachedMatch = findLongestZoneMatch(name, zoneCache);
   if (cachedMatch) {
-    return zoneCache.get(cachedMatch)!.id;
+    return cachedMatch.id;
   }
 
   const zones: Zone[] = [];
@@ -164,16 +180,7 @@ export async function findZoneId(env: Env, name: string): Promise<string | null>
     zoneCache.set(zone.name, { id: zone.id, expiresAt: now + ZONE_CACHE_TTL_MS });
   }
 
-  let matched: Zone | null = null;
-  for (const zone of zones) {
-    if (name === zone.name || name.endsWith(`.${zone.name}`)) {
-      if (!matched || zone.name.length > matched.name.length) {
-        matched = zone;
-      }
-    }
-  }
-
-  return matched ? matched.id : null;
+  return findLongestZoneMatch(name, zoneCache)?.id ?? null;
 }
 
 async function parseCfResponse<T>(response: Response, operation: string): Promise<T> {

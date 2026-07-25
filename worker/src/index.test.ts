@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import {
+import handler, {
   BadRequestError,
   extractCredentials,
   getRecordType,
@@ -75,6 +75,24 @@ describe('extractCredentials', () => {
     await expect(extractCredentials(postRequest('{"foo":1}'))).rejects.toBeInstanceOf(
       BadRequestError
     );
+  });
+
+  it('throws BadRequestError when name is not a string', async () => {
+    await expect(extractCredentials(postRequest('{"name":null}'))).rejects.toBeInstanceOf(
+      BadRequestError
+    );
+    await expect(extractCredentials(postRequest('{"name":123}'))).rejects.toBeInstanceOf(
+      BadRequestError
+    );
+  });
+
+  it('returns null when Bearer token is empty', async () => {
+    const req = new Request('https://ddns.example.com/update', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' },
+      body: '{"name":"nas.example.com"}',
+    });
+    expect(await extractCredentials(req)).toBeNull();
   });
 
   it('accepts GET + Basic auth with name:token', async () => {
@@ -159,5 +177,149 @@ describe('findZoneId', () => {
     stubZoneFetch([[{ id: 'zone-apex', name: 'example.com' }]]);
     const { findZoneId } = await freshModule();
     expect(await findZoneId(env, 'other.org')).toBeNull();
+  });
+});
+
+function makeHandlerEnv(overrides: Partial<Env> = {}): Env {
+  return {
+    CF_DNS_API_TOKEN: 'cf-token',
+    DDNS_TOKEN: 'ddns-secret',
+    ALLOWED_NAMES: 'nas.example.com,home.example.com',
+    DDNS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+    ...overrides,
+  } as Env;
+}
+
+function makeHandlerPostRequest(body: string, token = 'ddns-secret'): Request {
+  return new Request('https://ddns.example.com/update', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'CF-Connecting-IP': '203.0.113.10',
+    },
+    body,
+  });
+}
+
+describe('fetch handler', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('returns 400 for malformed JSON body', async () => {
+    const response = await handler.fetch(makeHandlerPostRequest('not json'), makeHandlerEnv());
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'request body is not valid JSON' });
+  });
+
+  it('returns 400 for missing name', async () => {
+    const response = await handler.fetch(makeHandlerPostRequest('{"foo":1}'), makeHandlerEnv());
+    expect(response.status).toBe(400);
+  });
+
+  it('returns 400 for non-string name', async () => {
+    const response = await handler.fetch(makeHandlerPostRequest('{"name":null}'), makeHandlerEnv());
+    expect(response.status).toBe(400);
+  });
+
+  it('returns 401 for wrong token', async () => {
+    const response = await handler.fetch(
+      makeHandlerPostRequest('{"name":"nas.example.com"}', 'wrong-token'),
+      makeHandlerEnv()
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'unauthorized' });
+  });
+
+  it('returns 401 for missing Bearer token', async () => {
+    const response = await handler.fetch(
+      new Request('https://ddns.example.com/update', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' },
+        body: '{"name":"nas.example.com"}',
+      }),
+      makeHandlerEnv()
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it('returns 403 for non-whitelisted name', async () => {
+    const response = await handler.fetch(
+      makeHandlerPostRequest('{"name":"other.example.com"}'),
+      makeHandlerEnv()
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'name not allowed' });
+  });
+
+  it('returns 405 for non-GET/POST methods', async () => {
+    const response = await handler.fetch(
+      new Request('https://ddns.example.com/update', {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer ddns-secret' },
+      }),
+      makeHandlerEnv()
+    );
+    expect(response.status).toBe(405);
+  });
+
+  it('returns 429 when rate limit is exceeded', async () => {
+    const response = await handler.fetch(
+      makeHandlerPostRequest('{"name":"nas.example.com"}'),
+      makeHandlerEnv({
+        DDNS_RATE_LIMITER: { limit: async () => ({ success: false }) },
+      })
+    );
+    expect(response.status).toBe(429);
+  });
+
+  it('returns 502 when upstream Cloudflare API fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('bad gateway', { status: 502 }))
+    );
+    const response = await handler.fetch(
+      makeHandlerPostRequest('{"name":"nas.example.com"}'),
+      makeHandlerEnv()
+    );
+    expect(response.status).toBe(502);
+  });
+
+  it('returns 200 with created status on successful update', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input));
+        if (url.pathname === '/client/v4/zones') {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              errors: [],
+              result: [{ id: 'zone-1', name: 'example.com' }],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.pathname.endsWith('/dns_records')) {
+          return new Response(
+            JSON.stringify({ success: true, errors: [], result: [] }),
+            { status: 200 }
+          );
+        }
+        return new Response('not found', { status: 404 });
+      })
+    );
+
+    const response = await handler.fetch(
+      makeHandlerPostRequest('{"name":"nas.example.com"}'),
+      makeHandlerEnv()
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: 'created',
+      name: 'nas.example.com',
+      type: 'A',
+      ip: '203.0.113.10',
+    });
   });
 });

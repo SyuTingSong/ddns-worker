@@ -156,7 +156,7 @@ Cron example:
 { "status": "unchanged", "name": "nas.example.com", "type": "A", "ip": "203.0.113.10" }
 ```
 
-Error responses: `400` bad request (e.g. malformed JSON body or missing `name` field), `401` bad token, `403` name not whitelisted, `405` non-GET/POST, `429` rate limit exceeded, `502` upstream Cloudflare API failure (details are logged server-side).
+Error responses: `400` bad request (e.g. malformed JSON body, missing `name` field, or non-string `name`), `401` bad or missing token (including malformed Basic auth payload), `403` name not whitelisted, `405` non-GET/POST, `429` rate limit exceeded, `502` upstream Cloudflare API failure (details are logged server-side).
 
 ## Security notes
 
