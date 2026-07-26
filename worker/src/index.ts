@@ -31,6 +31,8 @@ interface CfApiResponse<T> {
 const JSON_TYPE = 'application/json';
 const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
 
+export class BadRequestError extends Error {}
+
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -42,11 +44,11 @@ function getClientIP(request: Request): string | null {
   return request.headers.get('CF-Connecting-IP');
 }
 
-function getRecordType(ip: string): 'A' | 'AAAA' {
+export function getRecordType(ip: string): 'A' | 'AAAA' {
   return ip.includes(':') ? 'AAAA' : 'A';
 }
 
-function parseAllowedNames(raw: string): string[] {
+export function parseAllowedNames(raw: string): string[] {
   return raw
     .split(',')
     .map((n) => n.trim())
@@ -58,7 +60,7 @@ interface Credentials {
   token: string;
 }
 
-async function extractCredentials(request: Request): Promise<Credentials | null> {
+export async function extractCredentials(request: Request): Promise<Credentials | null> {
   const auth = request.headers.get('Authorization') || '';
 
   // POST + Bearer: token in header, name in JSON body
@@ -69,16 +71,22 @@ async function extractCredentials(request: Request): Promise<Credentials | null>
     try {
       body = await request.json();
     } catch {
-      return null;
+      throw new BadRequestError('request body is not valid JSON');
     }
 
-    const name =
+    const rawName =
       typeof body === 'object' && body !== null && 'name' in body
-        ? String((body as { name: unknown }).name).trim()
-        : '';
+        ? (body as { name: unknown }).name
+        : undefined;
+
+    if (typeof rawName !== 'string' || !rawName.trim()) {
+      throw new BadRequestError('request body must contain a string "name" field');
+    }
+
+    const name = rawName.trim();
     const token = auth.slice('Bearer '.length).trim();
 
-    return name && token ? { name, token } : null;
+    return token ? { name, token } : null;
   }
 
   // GET + Basic Auth: name:token in Authorization header
@@ -115,7 +123,26 @@ function cfHeaders(env: Env): Record<string, string> {
 let zoneCache: Map<string, { id: string; expiresAt: number }> | null = null;
 const ZONE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-async function findZoneId(env: Env, name: string): Promise<string | null> {
+function findLongestZoneMatch(
+  name: string,
+  cache: Map<string, { id: string }>
+): { id: string } | null {
+  let matched: { id: string } | null = null;
+  let matchedName: string | null = null;
+
+  for (const [zoneName, entry] of cache.entries()) {
+    if (name === zoneName || name.endsWith(`.${zoneName}`)) {
+      if (!matchedName || zoneName.length > matchedName.length) {
+        matched = entry;
+        matchedName = zoneName;
+      }
+    }
+  }
+
+  return matched;
+}
+
+export async function findZoneId(env: Env, name: string): Promise<string | null> {
   zoneCache ??= new Map();
 
   const now = Date.now();
@@ -125,36 +152,35 @@ async function findZoneId(env: Env, name: string): Promise<string | null> {
     }
   }
 
-  for (const [zoneName, entry] of zoneCache.entries()) {
-    if (name === zoneName || name.endsWith(`.${zoneName}`)) {
-      return entry.id;
-    }
+  const cachedMatch = findLongestZoneMatch(name, zoneCache);
+  if (cachedMatch) {
+    return cachedMatch.id;
   }
 
-  const url = new URL(`${CF_API_BASE}/zones`);
-  url.searchParams.set('per_page', '50');
+  const zones: Zone[] = [];
+  let page = 1;
+  for (;;) {
+    const url = new URL(`${CF_API_BASE}/zones`);
+    url.searchParams.set('per_page', '50');
+    url.searchParams.set('page', String(page));
 
-  const response = await fetch(url.toString(), { headers: cfHeaders(env) });
-  const zones = await parseCfResponse<Zone[]>(response, 'zone list');
+    const response = await fetch(url.toString(), { headers: cfHeaders(env) });
+    const batch = await parseCfResponse<Zone[]>(response, 'zone list');
 
-  if (!Array.isArray(zones)) {
-    throw new Error('zone list failed: unexpected result shape');
+    if (!Array.isArray(batch)) {
+      throw new Error('zone list failed: unexpected result shape');
+    }
+
+    zones.push(...batch);
+    if (batch.length < 50) break;
+    page++;
   }
 
   for (const zone of zones) {
     zoneCache.set(zone.name, { id: zone.id, expiresAt: now + ZONE_CACHE_TTL_MS });
   }
 
-  let matched: Zone | null = null;
-  for (const zone of zones) {
-    if (name === zone.name || name.endsWith(`.${zone.name}`)) {
-      if (!matched || zone.name.length > matched.name.length) {
-        matched = zone;
-      }
-    }
-  }
-
-  return matched ? matched.id : null;
+  return findLongestZoneMatch(name, zoneCache)?.id ?? null;
 }
 
 async function parseCfResponse<T>(response: Response, operation: string): Promise<T> {
@@ -294,6 +320,9 @@ export default {
         records_updated: staleRecords.length,
       });
     } catch (error) {
+      if (error instanceof BadRequestError) {
+        return jsonResponse(400, { error: error.message });
+      }
       console.error(
         JSON.stringify({
           operation: 'ddns handler',

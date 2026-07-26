@@ -4,6 +4,9 @@ compatibility_date = "2024-07-20"
 
 # Rate limit: 10 requests per minute per client IP (enforced per Cloudflare location).
 # Requests over the limit get a 429 before any auth or DNS work happens.
+# namespace_id must be unique within your Cloudflare account — if another Worker
+# on the same account already uses "1001", change this to any other integer,
+# otherwise the two Workers share one rate-limit quota.
 [[ratelimits]]
 name = "DDNS_RATE_LIMITER"
 namespace_id = "1001"
