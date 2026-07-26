@@ -56,10 +56,12 @@ Create two separate tokens at [dash.cloudflare.com/profile/api-tokens](https://d
 
 | Token | Purpose | Permissions |
 |-------|---------|-------------|
-| Deploy token | `wrangler deploy` and secret sync | <ul><li>Account: Workers Scripts Edit</li><li>Account: Workers Routes Edit</li><li>Account: Account Settings Read</li><li>User: User Details Read</li></ul> |
+| Deploy token | `wrangler deploy` and secret sync | <ul><li>Account: Workers Scripts Edit</li><li>Account: Account Settings Read</li><li>User: User Details Read</li><li>Zone: Read</li><li>Zone: Workers Routes Edit</li></ul> (Zone permissions must be scoped to the zone of `CF_WORKER_CUSTOM_DOMAIN` when using a custom domain) |
 | DNS token | Worker runtime DNS updates | <ul><li>Zone: Read</li><li>Zone: DNS Edit</li></ul> (scoped to the specific zones you want to update) |
 
 When creating the DNS token, add each apex domain under **Zone Resources → Include → Specific zone**. The Worker looks up the correct zone automatically from the requested name, so you do not need a `CF_ZONE_ID`.
+
+When creating the deploy token, set **Account Resources → Include → All accounts**, and add the custom domain's zone under **Zone Resources → Include → Specific zone** if you use `CF_WORKER_CUSTOM_DOMAIN`.
 
 ### 2. Add GitHub Actions secrets
 
@@ -99,7 +101,7 @@ pattern = "ddns.example.com"
 custom_domain = true
 ```
 
-The domain's zone must be hosted on the same Cloudflare account. The `workers.dev` URL stays active alongside the custom domain.
+The domain's zone must be hosted on the same Cloudflare account, and your deploy token must have `Zone: Read` + `Workers Routes: Edit` for that zone. The `workers.dev` URL stays active alongside the custom domain.
 
 ### 5. Rate limiting
 
