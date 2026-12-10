@@ -36,14 +36,6 @@ jobs:
           echo "$ALLOWED_NAMES" | npx wrangler secret put ALLOWED_NAMES
           echo "$DDNS_TOKEN" | npx wrangler secret put DDNS_TOKEN
 
-      - name: Enable custom domain (optional)
-        env:
-          CF_WORKER_CUSTOM_DOMAIN: ${{ secrets.CF_WORKER_CUSTOM_DOMAIN }}
-        run: |
-          if [ -n "$CF_WORKER_CUSTOM_DOMAIN" ]; then
-            printf '\n[[routes]]\npattern = "%s"\ncustom_domain = true\n' "$CF_WORKER_CUSTOM_DOMAIN" >> wrangler.toml
-          fi
-
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

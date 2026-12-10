@@ -25,15 +25,10 @@ namespace_id = "1001"
 # The Worker looks up the Cloudflare zone ID from the requested domain name,
 # so CF_ZONE_ID is not required.
 #
-# Optional: serve the Worker on your own domain instead of (or in addition to)
-# <name>.<subdomain>.workers.dev. Set the GitHub Actions secret
-# CF_WORKER_CUSTOM_DOMAIN (e.g. "ddns.example.com") — the deploy workflow
-# appends the [[routes]] block below automatically and Cloudflare creates the
-# DNS record on deploy. The zone must be on the same Cloudflare account.
-#
-# [[routes]]
-# pattern = "ddns.example.com"
-# custom_domain = true
+# No custom domain or route is configured here on purpose: the hostname binding
+# (and the DNS record it creates) is owned by the infrastructure repo that
+# manages the Cloudflare account. `wrangler deploy` leaves an existing custom
+# domain untouched when the config declares no routes.
 #
 # Optional: pin the account (only needed when your deploy token can access multiple accounts)
 #
