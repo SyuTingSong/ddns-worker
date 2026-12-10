@@ -56,12 +56,12 @@ Create two separate tokens at [dash.cloudflare.com/profile/api-tokens](https://d
 
 | Token | Purpose | Permissions |
 |-------|---------|-------------|
-| Deploy token | `wrangler deploy` and secret sync | <ul><li>Account: Workers Scripts Edit</li><li>Account: Account Settings Read</li><li>User: User Details Read</li><li>Zone: Read</li><li>Zone: Workers Routes Edit</li></ul> (Zone permissions must be scoped to the zone of `CF_WORKER_CUSTOM_DOMAIN` when using a custom domain) |
+| Deploy token | `wrangler deploy` and secret sync | <ul><li>Account: Workers Scripts Edit</li><li>Account: Account Settings Read</li><li>User: User Details Read</li></ul> |
 | DNS token | Worker runtime DNS updates | <ul><li>Zone: Read</li><li>Zone: DNS Edit</li></ul> (scoped to the specific zones you want to update) |
 
 When creating the DNS token, add each apex domain under **Zone Resources → Include → Specific zone**. The Worker looks up the correct zone automatically from the requested name, so you do not need a `CF_ZONE_ID`.
 
-When creating the deploy token, set **Account Resources → Include → All accounts**, and add the custom domain's zone under **Zone Resources → Include → Specific zone** if you use `CF_WORKER_CUSTOM_DOMAIN`.
+When creating the deploy token, set **Account Resources → Include → All accounts**. It needs no zone permissions: the Worker's hostname binding is not managed by this repo (see step 4).
 
 ### 2. Add GitHub Actions secrets
 
@@ -73,7 +73,6 @@ In your fork, go to **Settings → Secrets and variables → Actions** and add:
 | `CF_DNS_API_TOKEN` | the DNS token from step 1 |
 | `ALLOWED_NAMES` | comma-separated whitelist, e.g. `nas.example.com,home.example.com` |
 | `DDNS_TOKEN` | long random token used by the DDNS client as Bearer auth — generate one with `openssl rand -base64 32` |
-| `CF_WORKER_CUSTOM_DOMAIN` | *(optional)* custom hostname, e.g. `ddns.example.com` — see step 4 |
 
 ### 3. Deploy
 
@@ -91,17 +90,22 @@ Find the exact URL in one of these places:
 
 > Deploy token troubleshooting: wrangler auto-detects your account via the token. If your token can access multiple accounts or lacks Account Settings Read, add `account_id = "..."` to `wrangler.toml`.
 
-### 4. Custom domain (optional)
+### 4. Custom domain
 
-To use your own hostname instead of `workers.dev` (recommended if `workers.dev` is hard to reach from your network), add a GitHub Actions secret `CF_WORKER_CUSTOM_DOMAIN` with your hostname (e.g. `ddns.example.com`) and re-run the deploy workflow — it appends this to `wrangler.toml` automatically and Cloudflare creates the DNS record on deploy:
+This repository deploys code only. No hostname binding is declared in `wrangler.toml` and no deploy step creates one, so the domain has exactly one owner — normally the infrastructure repo that manages the Cloudflare account:
 
-```toml
-[[routes]]
-pattern = "ddns.example.com"
-custom_domain = true
+```hcl
+resource "cloudflare_workers_custom_domain" "ddns" {
+  account_id = var.cloudflare_account_id
+  hostname   = "ddns.example.com"
+  service    = "ddns-worker"
+  zone_name  = "example.com"
+}
 ```
 
-The domain's zone must be hosted on the same Cloudflare account, and your deploy token must have `Zone: Read` + `Workers Routes: Edit` for that zone. The `workers.dev` URL stays active alongside the custom domain.
+A Workers custom domain creates the proxied DNS record itself, so do not also manage a DNS record for the same hostname — the two would fight over the same record (the API marks it `read_only`). Binding the hostname in the dashboard (Workers → your Worker → Settings → Domains & Routes) works as well.
+
+`wrangler deploy` leaves an existing custom domain untouched when the config lists no routes, so deploys never remove or rewrite it.
 
 ### 5. Rate limiting
 
