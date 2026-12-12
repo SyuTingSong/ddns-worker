@@ -18,9 +18,10 @@ So, in this repository:
 
 ## Tokens
 
-- Deploy token (`CLOUDFLARE_API_TOKEN`): `Workers Scripts:Edit`, plus
-  `Account Settings:Read` and `User Details:Read` so wrangler can resolve the
-  account. No zone permissions are needed here.
+- Deploy token (`CLOUDFLARE_API_TOKEN`): `Workers Scripts:Edit` plus
+  `Account Settings:Read`. `account_id` is pinned in `wrangler.toml` because an
+  Account API token cannot hold the user-scoped `User Details:Read` permission
+  that account discovery needs. No zone permissions are needed here.
 - Runtime DNS token (`CF_DNS_API_TOKEN`): `Zone:Read` + `Zone:DNS:Edit`,
   scoped to the zones in `ALLOWED_NAMES`.
 

@@ -30,6 +30,7 @@ namespace_id = "1001"
 # manages the Cloudflare account. `wrangler deploy` leaves an existing custom
 # domain untouched when the config declares no routes.
 #
-# Optional: pin the account (only needed when your deploy token can access multiple accounts)
-#
-# account_id = "YOUR_ACCOUNT_ID_HERE"
+# Pinned so wrangler never has to look up the account: an Account API token
+# cannot call the user-scoped endpoints (`/memberships`, user details) that
+# account discovery relies on. Replace with your own account ID.
+account_id = "a6e0ac9ac67ba57527ff291939eb7d0c"
