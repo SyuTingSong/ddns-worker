@@ -2,6 +2,12 @@ name = "ddns-worker"
 main = "src/index.ts"
 compatibility_date = "2024-07-20"
 
+# Pinned so wrangler never has to look up the account: an Account API token
+# cannot call the user-scoped endpoints (`/memberships`, user details) that
+# account discovery relies on. Replace with your own account ID. It has to stay
+# above the first table header, or TOML reads it as part of that table.
+account_id = "a6e0ac9ac67ba57527ff291939eb7d0c"
+
 # Rate limit: 10 requests per minute per client IP (enforced per Cloudflare location).
 # Requests over the limit get a 429 before any auth or DNS work happens.
 # namespace_id must be unique within your Cloudflare account — if another Worker
@@ -29,8 +35,3 @@ namespace_id = "1001"
 # (and the DNS record it creates) is owned by the infrastructure repo that
 # manages the Cloudflare account. `wrangler deploy` leaves an existing custom
 # domain untouched when the config declares no routes.
-#
-# Pinned so wrangler never has to look up the account: an Account API token
-# cannot call the user-scoped endpoints (`/memberships`, user details) that
-# account discovery relies on. Replace with your own account ID.
-account_id = "a6e0ac9ac67ba57527ff291939eb7d0c"
